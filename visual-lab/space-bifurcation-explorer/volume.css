@@ -389,3 +389,10 @@
 .volume-opacity-control label { display: flex; justify-content: space-between; gap: 0.8rem; color: #315343; font-size: 0.875rem; }
 .volume-opacity-control input { width: 100%; accent-color: #176a54; }
 .volume-surface-end { margin-top: 0.45rem; }
+.volume-quality-note {
+  margin: 0;
+  padding: 0 1rem 0.85rem;
+  color: #d8dfc5;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}

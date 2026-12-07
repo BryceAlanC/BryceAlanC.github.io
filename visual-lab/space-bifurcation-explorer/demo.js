@@ -1,5 +1,5 @@
 import { attachTimeTrace } from "./time-trace.js?v=20261117-1";
-import { attachVolumeView } from "./volume-view.js?v=20261207-2";
+import { attachVolumeView } from "./volume-view.js?v=20261207-3";
 import { axisLabel, projectedBounds, sectionFrame } from "./section-plane.js?v=20261117-1";
 import {
   LORENZ_HOPF, PRESETS, compareTrajectories, equilibriaAt, hopfCycleRadius, integrateTrajectory, sampleEquilibria, samplePeakColumn, sectionCrossings
