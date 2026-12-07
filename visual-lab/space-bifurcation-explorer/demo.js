@@ -1,11 +1,11 @@
 import { attachTimeTrace } from "./time-trace.js?v=20261117-1";
-import { attachVolumeView } from "./volume-view.js?v=20261207-3";
+import { attachVolumeView } from "./volume-view.js?v=20261207-4";
 import { axisLabel, projectedBounds, sectionFrame } from "./section-plane.js?v=20261117-1";
 import {
   LORENZ_HOPF, PRESETS, compareTrajectories, equilibriaAt, hopfCycleRadius, integrateTrajectory, sampleEquilibria, samplePeakColumn, sectionCrossings
 } from "./model.js?v=20261117-1";
 import { drawPortrait } from "./portrait.js?v=20261117-1";
-import { drawParameterChart, drawSectionChart, drawSeparationChart, drawStabilityChart } from "./charts.js?v=20261117-1";
+import { drawParameterChart, drawSectionChart, drawSeparationChart } from "./charts.js?v=20261117-1";
 
 const byId = id => document.getElementById(id);
 const controls = {
@@ -57,8 +57,6 @@ const controls = {
   tiltReadout: byId("tilt-readout"),
   offsetReadout: byId("offset-readout"),
   direction: byId("direction"),
-  stabilityMode: byId("stability-mode"),
-  equilibrium: byId("equilibrium"),
   portrait: byId("portrait-canvas"),
   parameterChart: byId("parameter-canvas"),
   sectionChart: byId("section-canvas"),
@@ -66,7 +64,6 @@ const controls = {
   nextHit: byId("next-hit"),
   clearHit: byId("clear-hit"),
   sectionSelection: byId("section-selection"),
-  stabilityChart: byId("stability-canvas"),
   separationPanel: byId("separation-panel"),
   separationChart: byId("separation-canvas"),
   separationSummary: byId("separation-summary"),
@@ -77,7 +74,6 @@ const controls = {
   sectionSummary: byId("section-summary"),
   sectionTitle: byId("section-title"),
   sectionDefinition: byId("section-definition"),
-  stabilitySummary: byId("stability-summary"),
   announcer: byId("announcer")
 };
 
@@ -105,7 +101,7 @@ const equations = {
 };
 
 const state = {
-  preset: PRESETS.lorenz, parameter: 28, initial: null, branches: [],
+  view: "trajectory", preset: PRESETS.lorenz, parameter: 28, initial: null, branches: [],
   equilibria: [], selectedEquilibrium: null, run: null, trajectory: null,
   section: { angle: 0, tilt: 0, offset: 5, direction: 1 }, crossings: [],
   camera: { ...defaultCamera }, headIndex: 0, playing: !motion.matches,
@@ -120,7 +116,7 @@ const timeTrace = attachTimeTrace(byId("time-trace"), time => {
   paintSection();
   seekTime(time);
 });
-const volumeView = attachVolumeView(byId("volume-lab"));
+const volumeView = attachVolumeView(byId("volume-lab"), { managedVisibility: true });
 const branchCache = new Map();
 const peakCache = new Map();
 let peakRequest = null;
@@ -296,48 +292,10 @@ function syncTimeline() {
   controls.timeline.setAttribute("aria-valuetext", `t equals ${text}`);
 }
 
-function eigenvalueText({ re, im }) {
-  if (Math.abs(im) < 1e-8) return formatted(re);
-  const sign = im < 0 ? "\u2212" : "+";
-  if (re === 0) {
-    return `${im < 0 ? "\u2212" : ""}${formatted(Math.abs(im))}i`;
-  }
-  return `${formatted(re)} ${sign} ${formatted(Math.abs(im))}i`;
-}
-
-function paintStability() {
-  const mode = controls.stabilityMode.value;
-  const selected = state.equilibria.find(eq => eq.id === state.selectedEquilibrium);
-  controls.stabilityChart.setAttribute("aria-label", mode === "coefficients"
-    ? "Cubic coefficient paths in the a2, a3 plane" : "Jacobian eigenvalues in the complex plane");
-  if (selected) {
-    const detail = mode === "coefficients"
-      ? `a\u2081 = ${formatted(selected.coefficients[0])}, a\u2082 = ${formatted(selected.coefficients[1])}, a\u2083 = ${formatted(selected.coefficients[2])}. Shading marks the sink region.`
-      : `Eigenvalues: ${selected.eigenvalues.map(eigenvalueText).join(", ")}.`;
-    const descriptor = {
-      stable: "sink", saddle: "saddle", unstable: "unstable",
-      critical: "nonhyperbolic", nonhyperbolic: "nonhyperbolic"
-    }[selected.stability] || selected.stability;
-    let dynamics = "";
-    if (state.preset.id === "lorenz" && selected.id !== "origin" && state.parameter === LORENZ_HOPF) {
-      dynamics = " At this Hopf point the conjugate pair crosses the imaginary axis at both nonzero equilibria.";
-    } else if (state.preset.id === "hopf" && state.parameter === 0) {
-      dynamics = " The nonlinear radial equation gives inward motion, so the origin still attracts.";
-    }
-    controls.stabilitySummary.textContent = `${selected.label} is ${descriptor === "nonhyperbolic" || descriptor === "unstable" ? descriptor : `a ${descriptor}`}. ${detail}${dynamics}`;
-  }
-  const target = surface(controls.stabilityChart);
-  if (target) drawStabilityChart(...target, {
-    preset: state.preset, mode, equilibria: state.equilibria,
-    branches: state.branches, selectedEquilibrium: state.selectedEquilibrium
-  });
-}
-
 function paintAll() {
   paintParameter();
   paintSection();
   paintPortrait();
-  paintStability();
   paintSeparation();
 }
 
@@ -345,12 +303,7 @@ function updateEquilibriumList() {
   if (!state.equilibria.some(eq => eq.id === state.selectedEquilibrium)) {
     state.selectedEquilibrium = state.equilibria[0]?.id ?? null;
   }
-  const options = state.equilibria.map(eq => {
-    const label = eq.point.map(formatted).join(", ");
-    return new Option(`${eq.label} (${label})`, eq.id);
-  });
-  controls.equilibrium.replaceChildren(...options);
-  controls.equilibrium.value = state.selectedEquilibrium;
+
 }
 
 function updateCrossings() {
@@ -516,6 +469,7 @@ function setParameter(value, { fromSweep = false } = {}) {
   runTrajectory();
   byId("volume-link").hidden = state.preset.id !== "lorenz";
   volumeView.setParameter(state.preset.id, state.parameter);
+  if (state.preset.id !== "lorenz" && state.view === "volume") selectWorkspaceView("trajectory");
 }
 
 function cancelScheduledParameter() {
@@ -638,8 +592,6 @@ function loadPreset(id) {
   state.section = readSection(sectionOffset);
   controls.parameterMode.querySelector('option[value="equilibria"]').textContent = id === "hopf"
     ? "Equilibrium and cycle" : "Equilibrium branches";
-  controls.stabilityMode.querySelector('option[value="coefficients"]').disabled = id !== "lorenz";
-  if (id !== "lorenz") controls.stabilityMode.value = "eigenvalues";
   controls.equations.innerHTML = equations[id].map(line => `<span>${line}</span>`).join("");
   controls.quickParameters.replaceChildren(...examples[id].map(([value, label]) => {
     const button = document.createElement("button");
@@ -686,10 +638,8 @@ function canvasPoint(canvas, event) {
 
 function selectEquilibrium(id) {
   state.selectedEquilibrium = id;
-  controls.equilibrium.value = id;
   paintPortrait();
   paintParameter();
-  paintStability();
 }
 
 function setLaunchMode(active) {
@@ -698,7 +648,7 @@ function setLaunchMode(active) {
   controls.portrait.toggleAttribute("data-launch", active);
   controls.portraitHelp.textContent = active
     ? "Click in the portrait to start on the chosen z-plane. Escape cancels. You can also enter coordinates under Initial condition."
-    : "Drag to rotate or click an equilibrium to inspect it. Use arrow keys to rotate, + and minus to zoom, and 0 to reset.";
+    : "Drag to rotate or click an equilibrium to highlight it. Use arrow keys to rotate, + and minus to zoom, and 0 to reset.";
   paintPortrait();
 }
 
@@ -718,10 +668,44 @@ function stepHit(direction) {
   inspectHit(clamp(from + direction, 0, count - 1), true);
 }
 
-byId("volume-link").addEventListener("click", () => {
-  pauseSweep();
-  state.playing = false;
-  syncPlayback();
+function selectWorkspaceView(view, { updateHash = true, focusTab = false } = {}) {
+  const volume = view === "volume" && state.preset.id === "lorenz";
+  state.view = volume ? "volume" : "trajectory";
+  if (volume) {
+    pauseSweep();
+    state.playing = false;
+    syncPlayback();
+  } else volumeView.pause();
+  controls.workspace.dataset.view = state.view;
+  byId("trajectory-view").hidden = volume;
+  volumeView.setActive(volume);
+  for (const [id, selected] of [["trajectory-tab", !volume], ["volume-link", volume]]) {
+    const tab = byId(id);
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    if (selected && focusTab) tab.focus();
+  }
+  if (updateHash) {
+    const hash = volume ? "#volume-lab" : "#trajectory-view";
+    history.replaceState(history.state, "", `${location.pathname}${location.search}${hash}`);
+  }
+  requestAnimationFrame(() => { paintAll(); volumeView.redraw(); });
+}
+byId("volume-link").addEventListener("click", () => selectWorkspaceView("volume"));
+byId("trajectory-tab").addEventListener("click", () => selectWorkspaceView("trajectory"));
+for (const tab of [byId("trajectory-tab"), byId("volume-link")]) {
+  tab.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const volume = state.preset.id === "lorenz" && (event.key === "End" ||
+      (!["Home", "End"].includes(event.key) && state.view !== "volume"));
+    selectWorkspaceView(volume ? "volume" : "trajectory", { focusTab: true });
+  });
+}
+window.addEventListener("hashchange", () => {
+  if (["#volume-lab", "#trajectory-view"].includes(location.hash)) {
+    selectWorkspaceView(location.hash === "#volume-lab" ? "volume" : "trajectory", { updateHash: false });
+  }
 });
 controls.system.addEventListener("change", () => {
   loadPreset(controls.system.value);
@@ -860,8 +844,6 @@ for (const button of document.querySelectorAll("[data-slice]")) {
     updateSection(offset);
   });
 }
-controls.stabilityMode.addEventListener("change", paintStability);
-controls.equilibrium.addEventListener("change", () => selectEquilibrium(controls.equilibrium.value));
 controls.previousHit.addEventListener("click", () => stepHit(-1));
 controls.nextHit.addEventListener("click", () => stepHit(1));
 controls.clearHit.addEventListener("click", () => inspectHit(null));
@@ -920,7 +902,7 @@ controls.cameraView.addEventListener("change", () => {
   Object.assign(state.camera, { azimuth, elevation });
   paintPortrait();
 });
-for (const button of document.querySelectorAll("[data-camera]")) {
+for (const button of document.querySelectorAll(".space-portrait [data-camera]")) {
   button.addEventListener("click", () => useCamera(button.dataset.camera));
 }
 controls.portrait.addEventListener("keydown", event => {
@@ -983,6 +965,9 @@ function syncFullscreen() {
   const active = document.fullscreenElement === controls.workspace || controls.workspace.classList.contains("space-expanded");
   controls.fullscreen.textContent = active ? "Exit full screen" : "Full screen";
   controls.fullscreen.setAttribute("aria-pressed", String(active));
+  document.body.classList.toggle("space-expanded-open", active);
+  if (active) controls.workspace.scrollTop = 0;
+  requestAnimationFrame(() => { paintAll(); volumeView.redraw(); });
 }
 
 function setExpanded(active) {
@@ -1019,8 +1004,8 @@ const resizeObserver = new ResizeObserver(() => {
     paintAll();
   });
 });
-for (const canvas of [controls.portrait, controls.parameterChart, controls.sectionChart, controls.stabilityChart, controls.separationChart]) {
+for (const canvas of [controls.portrait, controls.parameterChart, controls.sectionChart, controls.separationChart]) {
   resizeObserver.observe(canvas);
 }
 loadPreset(controls.system.value);
-
+selectWorkspaceView(location.hash === "#volume-lab" ? "volume" : "trajectory", { updateHash: false });

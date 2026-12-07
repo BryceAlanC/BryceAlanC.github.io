@@ -396,3 +396,93 @@
   font-size: 0.875rem;
   line-height: 1.45;
 }
+
+/* In full-screen, the volume occupies the same bounded stage as the portrait. */
+.space-lab:is(:fullscreen, .space-expanded) .volume-lab {
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.space-lab:is(:fullscreen, .space-expanded) .volume-heading {
+  flex: 0 0 auto;
+  min-height: 0;
+  align-items: center;
+  padding: 0.4rem 0.75rem;
+}
+.space-lab:is(:fullscreen, .space-expanded) .volume-heading h2 { font-size: 1.15rem; }
+.space-lab:is(:fullscreen, .space-expanded) :is(.volume-heading p, .volume-explanation, .volume-help, .volume-clock-note, .volume-log-caption, .volume-numbers) { display: none; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-content {
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 21.5rem;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+.space-lab:is(:fullscreen, .space-expanded) .volume-stage { min-height: 0; overflow: hidden; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-camera { flex: 0 0 auto; padding: 0.4rem 0.6rem; gap: 0.3rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-camera :is(button, select) { min-height: 32px; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-canvas-wrap { flex: 1 1 0; height: auto; min-height: 0; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-canvas { position: absolute; inset: 0; height: 100%; min-height: 0; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-legend { flex: 0 0 auto; padding: 0.4rem 0.7rem; gap: 0.3rem 0.7rem; font-size: 0.8rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-quality-note { flex: 0 0 auto; padding: 0 0.7rem 0.4rem; font-size: 0.8rem; line-height: 1.3; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-story {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0.6rem 0.75rem;
+  gap: 0;
+  border-top: 0;
+  border-left: 1px solid #c9cbc1;
+  overflow: hidden;
+}
+.space-lab:is(:fullscreen, .space-expanded) .volume-metric { gap: 0; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-metric > span { font-size: 0.875rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-fraction { font-size: 1.8rem; line-height: 1.2; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-metric small { font-size: 0.8rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-formula { margin-top: 0.3rem; font-size: 0.8rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-log { margin: 0.6rem 0 0.65rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-log-labels { margin-top: 0.35rem; font-size: 0.69rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-playback { flex: 0 0 auto; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-time-label { font-size: 0.875rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-buttons { margin-top: 0.25rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-checkpoints { margin-top: 0.35rem; gap: 0.3rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-lab :is(.volume-buttons, .volume-checkpoints) button { min-height: 31px; font-size: 0.875rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-layers { flex: 0 0 auto; margin-top: 0.55rem; padding-top: 0.5rem; gap: 0.35rem 0.6rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-layers legend { display: none; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-layers label { font-size: 0.875rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-opacity-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.1rem 0.6rem;
+  align-items: center;
+  margin-top: 0.6rem;
+}
+.space-lab:is(:fullscreen, .space-expanded) .volume-opacity-control label { grid-column: 1; font-size: 0.8rem; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-opacity-control input { grid-column: 1; }
+.space-lab:is(:fullscreen, .space-expanded) .volume-surface-end { grid-column: 2; grid-row: 1 / span 2; margin: 0; min-height: 32px; font-size: 0.8rem; }
+@media (max-height: 720px) {
+  .space-lab:is(:fullscreen, .space-expanded) .volume-log { display: none; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-playback { margin-top: 0.5rem; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-heading { padding-block: 0.3rem; }
+}
+@media (max-width: 1000px) {
+  .space-lab:is(:fullscreen, .space-expanded) .volume-content { grid-template-columns: minmax(0, 1fr) 19.5rem; }
+}
+@media (max-width: 760px) {
+  .space-lab:is(:fullscreen, .space-expanded) .volume-heading { display: none; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-content { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-story { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem 0.65rem; padding: 0.5rem 0.65rem; border-left: 0; border-top: 1px solid #c9cbc1; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-metric { grid-column: 1; grid-row: 1; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-formula { grid-column: 1; grid-row: 2; margin: 0; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-playback { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-log { display: none; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-layers { grid-column: 1; grid-row: 3; margin: 0; padding: 0; border: 0; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-opacity-control { grid-column: 2; grid-row: 3; display: block; margin: 0; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-surface-end { display: none; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-metric small { display: none; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-fraction { font-size: 1.4rem; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-camera { flex-wrap: nowrap; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-camera button { padding-inline: 0.35rem; font-size: 0.8rem; }
+  .space-lab:is(:fullscreen, .space-expanded) .volume-legend { font-size: 0.7rem; }
+}

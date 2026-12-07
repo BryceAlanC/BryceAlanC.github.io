@@ -44,8 +44,8 @@ function formatVolumeLog(logValue) {
   return `${mantissa}e${exponent}`;
 }
 
-export function attachVolumeView(root) {
-  root.setAttribute("aria-labelledby", "volume-title");
+export function attachVolumeView(root, { managedVisibility = false } = {}) {
+  if (!root.hasAttribute("aria-labelledby")) root.setAttribute("aria-labelledby", "volume-title");
   root.innerHTML = `
     <header class="space-panel-heading volume-heading">
       <div><h2 id="volume-title">A volume carried by the flow</h2>
@@ -123,6 +123,7 @@ export function attachVolumeView(root) {
   const camera = { ...DEFAULT_CAMERA };
   let data = null, requested = null, generation = 0, prepareTimer = null;
   let playing = false, animation = null, time = 0, playbackTime = 0, lastFrame = null, drag = null, repaint = null;
+  let active = !managedVisibility;
   let visible = typeof IntersectionObserver !== "function";
   let projectionPoints = null;
   root.dataset.status = "idle";
@@ -331,7 +332,7 @@ export function attachVolumeView(root) {
     if (playing && epoch === playbackEpoch) animation = requestAnimationFrame(tick);
   }
   async function prepare() {
-    if (!visible || !requested || requested.systemId !== "lorenz" || !(requested.r > 0)) return;
+    if (!active || root.hidden || !visible || !requested || requested.systemId !== "lorenz" || !(requested.r > 0)) return;
     const ownGeneration = generation;
     controls.loading.hidden = false;
     controls.loading.textContent = "Preparing the material volume...";
@@ -366,7 +367,7 @@ export function attachVolumeView(root) {
     glossy?.clear(); surfaceCanvas.hidden = true; projectionPoints = null; time = 0; playbackTime = 0; timeRange = 2;
     controls.fieldset.disabled = true;
     controls.initial.textContent = "-"; controls.current.textContent = "-";
-    root.hidden = systemId !== "lorenz";
+    root.hidden = !active || systemId !== "lorenz";
     const supported = systemId === "lorenz" && Number.isFinite(r) && r > 0;
     controls.content.hidden = !supported;
     controls.explanation.hidden = !supported;
@@ -466,5 +467,14 @@ export function attachVolumeView(root) {
     }, { rootMargin: "160px" });
     observer.observe(root);
   }
-  return { setParameter, pause };
+  function setActive(value) {
+    active = Boolean(value);
+    root.hidden = !active || requested?.systemId !== "lorenz";
+    if (!active) {
+      pause();
+      clearTimeout(prepareTimer); prepareTimer = null;
+    } else if (data) requestDraw();
+    else if (root.dataset.status === "idle") schedulePrepare();
+  }
+  return { setParameter, pause, setActive, redraw: requestDraw };
 }

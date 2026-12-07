@@ -6,7 +6,7 @@
     <title>Bifurcations in 3D | Bryce Christopherson</title>
     <meta
       name="description"
-      content="Explore the Lorenz equations and a Hopf bifurcation with a rotatable phase portrait, a movable Poincare section, parameter diagrams, and Jacobian eigenvalues."
+      content="Explore the Lorenz equations and a Hopf bifurcation with a rotatable phase portrait, a movable Poincare section, parameter diagrams, and a deforming material volume."
     />
     <meta name="author" content="Bryce A. Christopherson" />
     <meta name="theme-color" content="#0b5748" />
@@ -25,9 +25,9 @@
     />
     <link rel="stylesheet" href="../../assets/styles.css" />
     <link rel="stylesheet" href="../assets/lab.css" />
-    <link rel="stylesheet" href="./style.css?v=20261117-1" />
-    <link rel="stylesheet" href="./volume.css?v=20261207-3" />
-    <script type="module" src="./demo.js?v=20261207-3"></script>
+    <link rel="stylesheet" href="./style.css?v=20261207-4" />
+    <link rel="stylesheet" href="./volume.css?v=20261207-4" />
+    <script type="module" src="./demo.js?v=20261207-4"></script>
   </head>
   <body class="visual-lab-page">
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -81,7 +81,7 @@
         </div>
       </section>
 
-      <section class="space-lab" id="space-lab" aria-label="Three-dimensional bifurcation explorer">
+      <section class="space-lab" id="space-lab" data-view="trajectory" aria-label="Three-dimensional bifurcation explorer">
         <form class="space-controls" id="system-controls">
           <div class="space-system">
             <label for="system">System</label>
@@ -140,7 +140,12 @@
           </div>
         </form>
 
-        <div class="space-workbench">
+        <div class="space-view-tabs" role="tablist" aria-label="Visualization view">
+          <button type="button" id="trajectory-tab" role="tab" aria-controls="trajectory-view" aria-selected="true">Trajectories</button>
+          <button type="button" id="volume-link" role="tab" aria-controls="volume-lab" aria-selected="false" tabindex="-1">Trapping volume</button>
+        </div>
+        <div class="space-stage">
+          <div class="space-workbench" id="trajectory-view" role="tabpanel" aria-labelledby="trajectory-tab">
           <section class="space-panel space-portrait" aria-labelledby="portrait-title">
             <header class="space-panel-heading">
               <div>
@@ -193,9 +198,8 @@
                 <label class="space-check" id="cycle-control" hidden>
                   <input type="checkbox" id="show-cycle" checked /> Show exact cycle
                 </label>
-                <a id="volume-link" href="#volume-lab">Watch a volume deform</a>
               </div>
-              <p id="portrait-help">Drag to rotate or click an equilibrium to inspect it. Use arrow keys to rotate, + and &minus; to zoom, and 0 to reset.</p>
+              <p id="portrait-help">Drag to rotate or click an equilibrium to highlight it. Use arrow keys to rotate, + and &minus; to zoom, and 0 to reset.</p>
             </div>
             <details class="space-time-trace" id="time-trace">
               <summary>Coordinate through time</summary>
@@ -315,28 +319,8 @@
             <p class="space-footnote" id="separation-summary"></p>
           </section>
 
-          <section class="space-panel space-stability" aria-labelledby="stability-title">
-            <header class="space-panel-heading">
-              <h2 id="stability-title">Equilibrium stability</h2>
-              <label class="space-select"><span class="sr-only">Stability diagram view</span>
-                <select id="stability-mode">
-                  <option value="eigenvalues">Jacobian eigenvalues</option>
-                  <option value="coefficients">Cubic coefficients</option>
-                </select>
-              </label>
-            </header>
-            <div class="space-stability-controls">
-              <label for="equilibrium">Equilibrium</label>
-              <select id="equilibrium"></select>
-            </div>
-            <div class="space-canvas space-canvas-chart">
-              <canvas id="stability-canvas" role="img" aria-label="Eigenvalues in the complex plane" aria-describedby="stability-summary">
-                Eigenvalues or cubic coefficients of the selected equilibrium.
-              </canvas>
-            </div>
-            <p class="space-footnote" id="stability-summary"></p>
-          </section>
-          <section id="volume-lab" class="space-panel volume-lab" aria-labelledby="volume-title"></section>
+          </div>
+          <section id="volume-lab" class="space-panel volume-lab" role="tabpanel" aria-labelledby="volume-link" hidden></section>
         </div>
 
         <details class="space-notes">
@@ -366,17 +350,6 @@
               sink. The Hopf sweep shows the exact limiting <i>x</i> peak for the preset
               starting point. The return plot pairs consecutive numerical peaks of the
               current trajectory.</dd>
-            <dt>Cubic coefficients</dt>
-            <dd>For Lorenz, the characteristic polynomial is
-              &lambda;<sup>3</sup> + <i>a</i><sub>1</sub>&lambda;<sup>2</sup> +
-              <i>a</i><sub>2</sub>&lambda; + <i>a</i><sub>3</sub>, with
-              <i>a</i><sub>1</sub> = &sigma; + 1 + <i>b</i> fixed.
-              The shaded sink region has <i>a</i><sub>2</sub> &gt; 0,
-              <i>a</i><sub>3</sub> &gt; 0, and
-              <i>a</i><sub>3</sub> &lt; <i>a</i><sub>1</sub><i>a</i><sub>2</sub>.
-              At the boundary <i>a</i><sub>3</sub> = <i>a</i><sub>1</sub><i>a</i><sub>2</sub>
-              with <i>a</i><sub>2</sub> &gt; 0, a conjugate pair is purely imaginary.
-              The two nonzero Lorenz equilibria share the same coefficients by symmetry.</dd>
           </dl>
         </details>
         <div class="sr-only" id="announcer" aria-live="polite"></div>
