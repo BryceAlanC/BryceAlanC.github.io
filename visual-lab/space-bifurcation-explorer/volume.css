@@ -363,3 +363,29 @@
   .volume-explanation details,
   .volume-explanation .volume-display-note { grid-column: 1; }
 }
+
+.volume-surface-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.volume-surface-note {
+  position: absolute;
+  left: 1rem;
+  right: 1rem;
+  bottom: 0.5rem;
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  color: #e4f1e9;
+  background: #102d25ef;
+  border: 1px solid #4f7564;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.volume-opacity-control { margin-top: 0.8rem; }
+.volume-opacity-control label { display: flex; justify-content: space-between; gap: 0.8rem; color: #315343; font-size: 0.875rem; }
+.volume-opacity-control input { width: 100%; accent-color: #176a54; }
+.volume-surface-end { margin-top: 0.45rem; }

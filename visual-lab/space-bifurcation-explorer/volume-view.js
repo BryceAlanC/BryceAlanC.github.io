@@ -1,5 +1,7 @@
 import { buildVolumeFrames, volumeFraction } from "./volume-model.js?v=20261207-1";
 
+import { createGlossySurface } from "./volume-surface.js?v=20261207-2";
+
 const TAU = 2 * Math.PI;
 const DEFAULT_CAMERA = { azimuth: -0.65, elevation: 0.35, zoom: 1 };
 const PALETTE = Array.from({ length: 64 }, (_, i) => {
@@ -57,6 +59,8 @@ export function attachVolumeView(root) {
         </div>
         <div class="volume-canvas-wrap">
           <canvas class="volume-canvas" tabindex="0" role="img" aria-label="The fixed Lorenz trapping ellipsoid and the evolving material initially filling it" aria-describedby="volume-canvas-help volume-display-note" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0"></canvas>
+          <canvas class="volume-surface-canvas" aria-hidden="true"></canvas>
+          <p class="volume-surface-note" hidden></p>
           <p class="volume-loading" role="status">Preparing the material volume...</p>
         </div>
         <div class="volume-legend">
@@ -75,36 +79,41 @@ export function attachVolumeView(root) {
         <fieldset class="volume-playback" disabled>
           <legend class="volume-sr-only">Material volume playback</legend>
           <div class="volume-time-label"><label for="volume-time">Flow time <output id="volume-time-readout">0.000</output></label><span>slow motion</span></div>
-          <input id="volume-time" type="range" min="0" max="1" step="0.005" value="0" aria-label="Material volume flow time" />
+          <input id="volume-time" type="range" min="0" max="1" step="0.0025" value="0" aria-label="Material volume flow time" />
           <div class="volume-buttons"><button type="button" class="volume-play" aria-pressed="false">Play deformation</button><button type="button" class="volume-reset">Reset</button></div>
-          <div class="volume-checkpoints" role="group" aria-label="Jump to a flow time">${[0, 0.05, 0.1, 0.25, 0.5, 1].map(t => `<button type="button" data-time="${t}">t = ${t}</button>`).join("")}</div>
+          <div class="volume-checkpoints" role="group" aria-label="Jump to a flow time">${[0, 0.05, 0.1, 0.2, 0.5, 1].map(t => `<button type="button" data-time="${t}">t = ${t}</button>`).join("")}</div>
           <p class="volume-clock-note">This clock follows the whole volume, independently of the trajectory above. One flow-time unit plays over 20 seconds.</p>
         </fieldset>
         <fieldset class="volume-layers"><legend>Show</legend>
           <label><input type="checkbox" data-layer="fixed" checked /> Fixed ellipsoid</label>
-          <label><input type="checkbox" data-layer="grid" checked /> Surface grid</label>
-          <label><input type="checkbox" data-layer="interior" checked /> Interior points</label>
-          <label><input type="checkbox" data-layer="shaded" /> Shaded shell (early times)</label>
+          <label><input type="checkbox" data-layer="grid" /> Surface grid</label>
+          <label><input type="checkbox" data-layer="interior" /> Interior points</label>
+          <label><input type="checkbox" data-layer="shaded" checked /> Glossy surface</label>
         </fieldset>
+        <div class="volume-opacity-control"><label for="volume-opacity">Surface opacity <output>97%</output></label><input id="volume-opacity" type="range" min="90" max="100" step="1" value="97" /><button class="volume-surface-end" type="button">Last glossy frame</button></div>
       </aside>
     </div>
     <div class="volume-explanation">
       <p><strong>Fixed container, moving contents.</strong> The solid ellipsoid E is forward invariant: a point that starts inside cannot escape. Its moving image E<sub>t</sub> = &Phi;<sub>t</sub>(E) occupies less and less of that same container. The boundary moves too.</p>
       <p><strong>Thin does not mean small in every direction.</strong> The material stretches and folds while its three-dimensional volume decreases. At every finite time its volume is still positive; zero volume is a limiting statement.</p>
       <details><summary>The ellipsoid from the lecture notes</summary><p>For the parameters here, &sigma; = 10 and b = 8/3. We use the solid region</p><p class="volume-equation">E = { (x,y,z) : rx<sup>2</sup> + 10y<sup>2</sup> + 10(z - 2r)<sup>2</sup> &le; 56r<sup>2</sup> }.</p><p>The level 56r<sup>2</sup> is 1.05 times the bound K in the notes. For r &gt; 0 it is a compact, forward-invariant, absorbing ellipsoid. Its center is (0,0,2r). Points started outside eventually enter; this animation follows material initially inside.</p></details>
-      <p id="volume-display-note" class="volume-display-note">The volume readout is the exact exponential law. The boundary and interior are numerical samples; marker size is for visibility. Gaps in the grid come from finite sampling; the true moving boundary stays continuous. Shading is used only through t = 0.25, before fine folds become difficult to resolve.</p>
+      <p id="volume-display-note" class="volume-display-note">The volume readout is the exact exponential law. The glossy surface follows a fine mesh of material points and is shown during the early deformation. Later frames use points so unresolved folds are not filled with false surfaces. Gaps in the point view reflect finite sampling; the true moving boundary remains continuous.</p>
     </div>`;
   const $ = selector => root.querySelector(selector);
   const canvas = $(".volume-canvas");
   const context = canvas.getContext("2d");
+  const surfaceCanvas = $(".volume-surface-canvas");
+  const glossy = createGlossySurface(surfaceCanvas);
   const controls = {
     content: $(".volume-content"), unavailable: $(".volume-unavailable"), explanation: $(".volume-explanation"),
+    clockNote: $(".volume-clock-note"), surfaceNote: $(".volume-surface-note"), opacity: $("#volume-opacity"), opacityValue: $(".volume-opacity-control output"), surfaceEnd: $(".volume-surface-end"),
     loading: $(".volume-loading"), fieldset: $(".volume-playback"), slider: $("#volume-time"),
     play: $(".volume-play"), reset: $(".volume-reset"), time: $("#volume-time-readout"),
     fraction: $(".volume-fraction"), initial: $(".volume-initial"), current: $(".volume-current"),
     projection: $(".volume-projection"), logMarker: $(".volume-log-track span"), parameter: $(".volume-parameter")
   };
-  const layers = { fixed: true, grid: true, interior: true, shaded: false };
+  const layers = { fixed: true, grid: false, interior: false, shaded: true };
+  let surfaceData = null, surfaceLimit = 0.2, opacity = 0.97;
   const camera = { ...DEFAULT_CAMERA };
   let data = null, requested = null, controller = null, generation = 0, prepareTimer = null;
   let playing = false, animation = null, time = 0, playbackTime = 0, lastFrame = null, drag = null, repaint = null;
@@ -121,10 +130,14 @@ export function attachVolumeView(root) {
     controls.play.setAttribute("aria-pressed", "false");
   }
 
+  function playbackEnd() { return layers.shaded && glossy ? surfaceLimit : 1; }
   function updateReadout() {
+    controls.clockNote.textContent = layers.shaded && glossy
+      ? "Glossy playback shows the initial contraction over 8 seconds, then pauses. Later time buttons show the material as points."
+      : "This clock follows the whole material volume. One flow-time unit plays over 20 seconds.";
     const fraction = volumeFraction(time);
     const percent = fraction * 100;
-    controls.time.textContent = time.toFixed(3);
+    controls.time.textContent = time.toFixed(4);
     controls.slider.value = String(time);
     controls.fraction.textContent = `${Number(percent.toPrecision(4))}%`;
     controls.logMarker.style.left = `${clamp(-Math.log10(fraction) / 6 * 100, 0, 100)}%`;
@@ -181,24 +194,19 @@ export function attachVolumeView(root) {
       const original = Math.hypot(data.positions[ia] - data.positions[ib], data.positions[ia + 1] - data.positions[ib + 1], data.positions[ia + 2] - data.positions[ib + 2]);
       return length <= maximumChord && length <= 3 * original;
     }
-    if (layers.shaded && time <= 0.25) {
-      const faces = [];
-      for (let i = 0; i < data.triangles.length; i += 3) {
-        const a = data.triangles[i], b = data.triangles[i + 1], c = data.triangles[i + 2];
-        if (resolved(a, b) && resolved(b, c) && resolved(c, a)) faces.push([a, b, c, projectionPoints[a * 3 + 2] + projectionPoints[b * 3 + 2] + projectionPoints[c * 3 + 2]]);
-      }
-      faces.sort((a, b) => a[3] - b[3]);
-      context.globalAlpha = 0.13;
-      for (const face of faces) {
-        context.beginPath();
-        face.slice(0, 3).forEach((index, j) => {
-          const x = projectionPoints[index * 3], y = projectionPoints[index * 3 + 1];
-          if (j === 0) context.moveTo(x, y); else context.lineTo(x, y);
-        });
-        context.closePath(); context.fillStyle = colorAt(face[0]); context.fill();
-      }
-      context.globalAlpha = 1;
+    let showSurface = layers.shaded && glossy && surfaceData && time <= surfaceLimit + 1e-8;
+    surfaceCanvas.hidden = !showSurface;
+    if (showSurface) {
+      const surfaceFrame = frameAt(surfaceData, time);
+      showSurface = glossy.draw({ data: surfaceData, positions: surfaceFrame.positions, width, height, camera, opacity });
+      surfaceCanvas.hidden = !showSurface;
+    } else {
+      glossy?.clear();
     }
+    controls.surfaceNote.hidden = !layers.shaded || !!showSurface;
+    controls.surfaceNote.textContent = !glossy || (time <= surfaceLimit && !showSurface)
+      ? "The glossy surface is unavailable in this browser. Showing material points instead."
+      : `Showing material points after t = ${surfaceLimit}. The folds have become too fine for a reliable solid surface.`;
     if (layers.grid) {
       context.lineWidth = 0.9;
       context.globalAlpha = 0.62;
@@ -215,7 +223,7 @@ export function attachVolumeView(root) {
     }
     // A point shell continues to show the sampled boundary without connecting
     // increasingly separated samples across unresolved folds.
-    const order = Array.from({ length: layers.interior ? data.pointCount : data.surfaceCount }, (_, i) => i);
+    const order = Array.from({ length: showSurface ? (layers.interior ? data.pointCount - data.surfaceCount : 0) : (layers.interior ? data.pointCount : data.surfaceCount) }, (_, i) => showSurface ? i + data.surfaceCount : i);
     order.sort((a, b) => projectionPoints[a * 3 + 2] - projectionPoints[b * 3 + 2]);
     for (const i of order) {
       const boundary = i < data.surfaceCount;
@@ -255,12 +263,13 @@ export function attachVolumeView(root) {
   }
   function tick(timestamp) {
     if (!playing || !data) return;
-    if (lastFrame !== null) playbackTime = Math.min(1, playbackTime + Math.min(100, timestamp - lastFrame) * 0.00005);
+    const end = playbackEnd();
+    if (lastFrame !== null) playbackTime = Math.min(end, playbackTime + Math.min(100, timestamp - lastFrame) * (end < 1 ? end / 8000 : 0.00005));
     lastFrame = timestamp;
     // Frame sampling and its volume readout always use exactly the same time.
-    time = frameAt(data, playbackTime).time;
+    time = frameAt(end < 1 && surfaceData ? surfaceData : data, playbackTime).time;
     updateReadout(); draw();
-    if (playbackTime >= 1) { seek(1); pause(); return; }
+    if (playbackTime >= end) { seek(end); pause(); return; }
     animation = requestAnimationFrame(tick);
   }
   async function prepare() {
@@ -272,9 +281,12 @@ export function attachVolumeView(root) {
     controls.loading.textContent = "Preparing the material volume...";
     root.dataset.status = "loading";
     try {
-      const result = await buildVolumeFrames(r, { duration: 1, frameStep: 0.005, signal: controller.signal });
+      const [result, shell] = await Promise.all([
+        buildVolumeFrames(r, { duration: 1, frameStep: 0.005, signal: controller.signal }),
+        glossy ? buildVolumeFrames(r, { duration: surfaceLimit, frameStep: 0.0025, latitudes: glossy.supportsUint32 ? 256 : 128, longitudes: glossy.supportsUint32 ? 512 : 256, interiorCount: 0, signal: controller.signal }) : Promise.resolve(null)
+      ]);
       if (ownGeneration !== generation) return;
-      data = result;
+      data = result; surfaceData = shell;
       controls.loading.hidden = true;
       controls.fieldset.disabled = false;
       root.dataset.status = "ready";
@@ -296,10 +308,12 @@ export function attachVolumeView(root) {
     clearTimeout(prepareTimer); prepareTimer = null;
     generation += 1;
     requested = { systemId, r };
-    data = null; projectionPoints = null; time = 0; playbackTime = 0;
+    data = null; surfaceData = null; glossy?.clear(); surfaceCanvas.hidden = true; projectionPoints = null; time = 0; playbackTime = 0;
     controls.fieldset.disabled = true;
     controls.initial.textContent = "-"; controls.current.textContent = "-";
     root.hidden = systemId !== "lorenz";
+    surfaceLimit = r <= 12 ? 0.25 : (r <= 28 ? (glossy?.supportsUint32 ? 0.2 : 0.15) : (glossy?.supportsUint32 ? 0.15 : 0.1));
+    controls.surfaceEnd.textContent = `Last glossy frame: t = ${surfaceLimit}`;
     const supported = systemId === "lorenz" && Number.isFinite(r) && r > 0;
     controls.content.hidden = !supported;
     controls.explanation.hidden = !supported;
@@ -317,10 +331,16 @@ export function attachVolumeView(root) {
       schedulePrepare();
     }
   }
+  controls.opacity.addEventListener("input", () => {
+    opacity = Number(controls.opacity.value) / 100;
+    controls.opacityValue.textContent = `${Math.round(opacity * 100)}%`;
+    requestDraw();
+  });
+  controls.surfaceEnd.addEventListener("click", () => { pause(); seek(surfaceLimit); });
   controls.play.addEventListener("click", () => {
     if (!data) return;
     if (playing) { pause(); seek(time); return; }
-    if (time >= 1) seek(0);
+    if (time >= playbackEnd()) seek(0);
     playing = true; lastFrame = null;
     controls.play.textContent = "Pause deformation";
     controls.play.setAttribute("aria-pressed", "true");
@@ -329,7 +349,7 @@ export function attachVolumeView(root) {
   controls.reset.addEventListener("click", () => { pause(); seek(0); });
   controls.slider.addEventListener("input", () => { pause(); seek(Number(controls.slider.value)); });
   root.querySelectorAll("[data-time]").forEach(button => button.addEventListener("click", () => { pause(); seek(Number(button.dataset.time)); }));
-  root.querySelectorAll("[data-layer]").forEach(input => input.addEventListener("change", () => { layers[input.dataset.layer] = input.checked; requestDraw(); }));
+  root.querySelectorAll("[data-layer]").forEach(input => input.addEventListener("change", () => { layers[input.dataset.layer] = input.checked; pause(); updateReadout(); requestDraw(); }));
   controls.projection.addEventListener("change", () => {
     const orientations = { free: DEFAULT_CAMERA, xz: { azimuth: 0, elevation: 0 }, xy: { azimuth: 0, elevation: -Math.PI / 2 }, yz: { azimuth: -Math.PI / 2, elevation: 0 } };
     Object.assign(camera, orientations[controls.projection.value]); requestDraw();
