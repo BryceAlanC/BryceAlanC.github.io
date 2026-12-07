@@ -1,4 +1,5 @@
 import { attachTimeTrace } from "./time-trace.js?v=20261117-1";
+import { attachVolumeView } from "./volume-view.js?v=20261207-1";
 import { axisLabel, projectedBounds, sectionFrame } from "./section-plane.js?v=20261117-1";
 import {
   LORENZ_HOPF, PRESETS, compareTrajectories, equilibriaAt, hopfCycleRadius, integrateTrajectory, sampleEquilibria, samplePeakColumn, sectionCrossings
@@ -119,6 +120,7 @@ const timeTrace = attachTimeTrace(byId("time-trace"), time => {
   paintSection();
   seekTime(time);
 });
+const volumeView = attachVolumeView(byId("volume-lab"));
 const branchCache = new Map();
 const peakCache = new Map();
 let peakRequest = null;
@@ -512,6 +514,8 @@ function setParameter(value, { fromSweep = false } = {}) {
     button.dataset.current = String(Math.abs(Number(button.value) - state.parameter) < 1e-8);
   }
   runTrajectory();
+  byId("volume-link").hidden = state.preset.id !== "lorenz";
+  volumeView.setParameter(state.preset.id, state.parameter);
 }
 
 function cancelScheduledParameter() {
@@ -714,6 +718,11 @@ function stepHit(direction) {
   inspectHit(clamp(from + direction, 0, count - 1), true);
 }
 
+byId("volume-link").addEventListener("click", () => {
+  pauseSweep();
+  state.playing = false;
+  syncPlayback();
+});
 controls.system.addEventListener("change", () => {
   loadPreset(controls.system.value);
   announce(`${state.preset.name} loaded.`);
@@ -1014,3 +1023,4 @@ for (const canvas of [controls.portrait, controls.parameterChart, controls.secti
   resizeObserver.observe(canvas);
 }
 loadPreset(controls.system.value);
+

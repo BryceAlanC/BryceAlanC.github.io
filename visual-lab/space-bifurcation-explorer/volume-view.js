@@ -1,0 +1,388 @@
+import { buildVolumeFrames, volumeFraction } from "./volume-model.js?v=20261207-1";
+
+const TAU = 2 * Math.PI;
+const DEFAULT_CAMERA = { azimuth: -0.65, elevation: 0.35, zoom: 1 };
+const PALETTE = Array.from({ length: 64 }, (_, i) => {
+  const t = i / 63;
+  return `rgb(${Math.round(101 + 151 * t)}, ${Math.round(218 - 46 * t)}, ${Math.round(213 - 103 * t)})`;
+});
+const number = value => Number(value.toPrecision(5)).toLocaleString("en-US", { maximumSignificantDigits: 5 });
+const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+
+function projectVolume(ellipsoid, width, height, camera) {
+  const [cx, cy, cz] = ellipsoid.center;
+  const a = Math.cos(camera.azimuth), b = Math.sin(camera.azimuth);
+  const c = Math.cos(camera.elevation), s = Math.sin(camera.elevation);
+  function oriented(x, y, z) {
+    const dx = x - cx, dy = y - cy, dz = z - cz;
+    const horizontal = a * dx - b * dy;
+    const forward = b * dx + a * dy;
+    return [horizontal, s * forward - c * dz, c * forward + s * dz];
+  }
+  // The projection of an ellipsoid has these exact horizontal/vertical radii.
+  const [rx, ry, rz] = ellipsoid.axes;
+  const ex = Math.hypot(a * rx, b * ry);
+  const ey = Math.hypot(s * b * rx, s * a * ry, c * rz);
+  const scale = camera.zoom * Math.min((width - 64) / (2 * ex), (height - 64) / (2 * ey));
+  return {
+    scale,
+    point(x, y, z) {
+      const p = oriented(x, y, z);
+      return [width / 2 + scale * p[0], height / 2 + scale * p[1], p[2]];
+    }
+  };
+}
+
+function frameAt(data, time) {
+  const index = clamp(Math.round(time / (data.times[1] - data.times[0])), 0, data.frames.length - 1);
+  return { positions: data.frames[index], time: data.times[index] };
+}
+
+export function attachVolumeView(root) {
+  root.setAttribute("aria-labelledby", "volume-title");
+  root.innerHTML = `
+    <header class="space-panel-heading volume-heading">
+      <div><h2 id="volume-title">A volume carried by the flow</h2>
+      <p>The ellipsoid traps the motion. The material inside it moves, folds, and contracts.</p></div>
+      <span class="volume-parameter"></span>
+    </header>
+    <p class="volume-unavailable" hidden></p>
+    <div class="volume-content">
+      <div class="volume-stage">
+        <div class="volume-camera" role="group" aria-label="Volume camera">
+          <label>View <select class="volume-projection"><option value="free">3D</option><option value="xz">x-z</option><option value="xy">x-y</option><option value="yz">y-z</option></select></label>
+          <button type="button" data-camera="left" aria-label="Rotate volume left">Rotate left</button>
+          <button type="button" data-camera="right" aria-label="Rotate volume right">Rotate right</button>
+          <button type="button" data-camera="reset">Fit ellipsoid</button>
+        </div>
+        <div class="volume-canvas-wrap">
+          <canvas class="volume-canvas" tabindex="0" role="img" aria-label="The fixed Lorenz trapping ellipsoid and the evolving material initially filling it" aria-describedby="volume-canvas-help volume-display-note" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0"></canvas>
+          <p class="volume-loading" role="status">Preparing the material volume...</p>
+        </div>
+        <div class="volume-legend">
+          <span><i class="volume-fixed-swatch"></i>Fixed trapping ellipsoid</span>
+          <span><i class="volume-moving-swatch"></i>Moving material</span>
+          <span class="volume-color-legend">Initial height: <i></i> low to high</span>
+        </div>
+        <p id="volume-canvas-help" class="volume-help">Drag to rotate. Arrow keys rotate, + and - zoom, and 0 fits the ellipsoid. Colors stay attached to the same material points.</p>
+      </div>
+      <aside class="volume-story" aria-label="Volume and time controls">
+        <div class="volume-metric"><span>Volume remaining</span><output class="volume-fraction" aria-live="off">100%</output><small>of the volume at time zero</small></div>
+        <div class="volume-formula">Vol(E<sub>t</sub>) / Vol(E) = e<sup>-41t/3</sup></div>
+        <div class="volume-log" aria-hidden="true"><div class="volume-log-track"><span></span></div><div class="volume-log-labels"><span>100%</span><span>1%</span><span>0.01%</span><span>0.0001%</span></div></div>
+        <p class="volume-log-caption">Logarithmic scale. Each interval is another 100-fold decrease.</p>
+        <dl class="volume-numbers"><div><dt>Initial volume</dt><dd class="volume-initial"></dd></div><div><dt>Current volume</dt><dd class="volume-current"></dd></div></dl>
+        <fieldset class="volume-playback" disabled>
+          <legend class="volume-sr-only">Material volume playback</legend>
+          <div class="volume-time-label"><label for="volume-time">Flow time <output id="volume-time-readout">0.000</output></label><span>slow motion</span></div>
+          <input id="volume-time" type="range" min="0" max="1" step="0.005" value="0" aria-label="Material volume flow time" />
+          <div class="volume-buttons"><button type="button" class="volume-play" aria-pressed="false">Play deformation</button><button type="button" class="volume-reset">Reset</button></div>
+          <div class="volume-checkpoints" role="group" aria-label="Jump to a flow time">${[0, 0.05, 0.1, 0.25, 0.5, 1].map(t => `<button type="button" data-time="${t}">t = ${t}</button>`).join("")}</div>
+          <p class="volume-clock-note">This clock follows the whole volume, independently of the trajectory above. One flow-time unit plays over 20 seconds.</p>
+        </fieldset>
+        <fieldset class="volume-layers"><legend>Show</legend>
+          <label><input type="checkbox" data-layer="fixed" checked /> Fixed ellipsoid</label>
+          <label><input type="checkbox" data-layer="grid" checked /> Surface grid</label>
+          <label><input type="checkbox" data-layer="interior" checked /> Interior points</label>
+          <label><input type="checkbox" data-layer="shaded" /> Shaded shell (early times)</label>
+        </fieldset>
+      </aside>
+    </div>
+    <div class="volume-explanation">
+      <p><strong>Fixed container, moving contents.</strong> The solid ellipsoid E is forward invariant: a point that starts inside cannot escape. Its moving image E<sub>t</sub> = &Phi;<sub>t</sub>(E) occupies less and less of that same container. The boundary moves too.</p>
+      <p><strong>Thin does not mean small in every direction.</strong> The material stretches and folds while its three-dimensional volume decreases. At every finite time its volume is still positive; zero volume is a limiting statement.</p>
+      <details><summary>The ellipsoid from the lecture notes</summary><p>For the parameters here, &sigma; = 10 and b = 8/3. We use the solid region</p><p class="volume-equation">E = { (x,y,z) : rx<sup>2</sup> + 10y<sup>2</sup> + 10(z - 2r)<sup>2</sup> &le; 56r<sup>2</sup> }.</p><p>The level 56r<sup>2</sup> is 1.05 times the bound K in the notes. For r &gt; 0 it is a compact, forward-invariant, absorbing ellipsoid. Its center is (0,0,2r). Points started outside eventually enter; this animation follows material initially inside.</p></details>
+      <p id="volume-display-note" class="volume-display-note">The volume readout is the exact exponential law. The boundary and interior are numerical samples; marker size is for visibility. Gaps in the grid come from finite sampling; the true moving boundary stays continuous. Shading is used only through t = 0.25, before fine folds become difficult to resolve.</p>
+    </div>`;
+  const $ = selector => root.querySelector(selector);
+  const canvas = $(".volume-canvas");
+  const context = canvas.getContext("2d");
+  const controls = {
+    content: $(".volume-content"), unavailable: $(".volume-unavailable"), explanation: $(".volume-explanation"),
+    loading: $(".volume-loading"), fieldset: $(".volume-playback"), slider: $("#volume-time"),
+    play: $(".volume-play"), reset: $(".volume-reset"), time: $("#volume-time-readout"),
+    fraction: $(".volume-fraction"), initial: $(".volume-initial"), current: $(".volume-current"),
+    projection: $(".volume-projection"), logMarker: $(".volume-log-track span"), parameter: $(".volume-parameter")
+  };
+  const layers = { fixed: true, grid: true, interior: true, shaded: false };
+  const camera = { ...DEFAULT_CAMERA };
+  let data = null, requested = null, controller = null, generation = 0, prepareTimer = null;
+  let playing = false, animation = null, time = 0, playbackTime = 0, lastFrame = null, drag = null, repaint = null;
+  let visible = typeof IntersectionObserver !== "function";
+  let projectionPoints = null;
+  root.dataset.status = "idle";
+
+  function pause() {
+    playing = false;
+    if (animation !== null) cancelAnimationFrame(animation);
+    animation = null;
+    lastFrame = null;
+    controls.play.textContent = "Play deformation";
+    controls.play.setAttribute("aria-pressed", "false");
+  }
+
+  function updateReadout() {
+    const fraction = volumeFraction(time);
+    const percent = fraction * 100;
+    controls.time.textContent = time.toFixed(3);
+    controls.slider.value = String(time);
+    controls.fraction.textContent = `${Number(percent.toPrecision(4))}%`;
+    controls.logMarker.style.left = `${clamp(-Math.log10(fraction) / 6 * 100, 0, 100)}%`;
+    if (data) {
+      controls.initial.textContent = `${number(data.ellipsoid.initialVolume)} units\u00b3`;
+      controls.current.textContent = `${number(data.ellipsoid.initialVolume * fraction)} units\u00b3`;
+    }
+    root.querySelectorAll("[data-time]").forEach(button => {
+      button.setAttribute("aria-pressed", String(Math.abs(Number(button.dataset.time) - time) < 0.002));
+    });
+  }
+
+  function draw() {
+    if (!data || !context) return;
+    const { width, height } = canvas.getBoundingClientRect();
+    if (width < 1 || height < 1) return;
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(width * ratio), h = Math.round(height * ratio);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const background = context.createLinearGradient(0, 0, width, height);
+    background.addColorStop(0, "#0c3028"); background.addColorStop(1, "#061b17");
+    context.fillStyle = background; context.fillRect(0, 0, width, height);
+    context.lineCap = "round"; context.lineJoin = "round";
+    const projection = projectVolume(data.ellipsoid, width, height, camera);
+    const { positions } = frameAt(data, time);
+    if (!projectionPoints || projectionPoints.length !== data.pointCount * 3) projectionPoints = new Float64Array(data.pointCount * 3);
+    for (let i = 0; i < data.pointCount; i += 1) {
+      projectionPoints.set(projection.point(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]), i * 3);
+    }
+    const colorAt = index => PALETTE[clamp(Math.round(data.colors[index] * 63), 0, 63)];
+
+    // Fixed reference curves are always drawn from the initial coordinates.
+    if (layers.fixed) {
+      context.strokeStyle = "#c0dfcd52"; context.lineWidth = 1;
+      context.setLineDash([4, 4]);
+      for (const curve of data.lines) {
+        context.beginPath();
+        for (let j = 0; j < curve.length; j += 1) {
+          const i = curve[j] * 3;
+          const [x, y] = projection.point(data.positions[i], data.positions[i + 1], data.positions[i + 2]);
+          if (j === 0) context.moveTo(x, y); else context.lineTo(x, y);
+        }
+        context.stroke();
+      }
+      context.setLineDash([]);
+    }
+
+    const maximumChord = 0.095 * Math.max(...data.ellipsoid.axes);
+    function resolved(a, b) {
+      const ia = a * 3, ib = b * 3;
+      const length = Math.hypot(positions[ia] - positions[ib], positions[ia + 1] - positions[ib + 1], positions[ia + 2] - positions[ib + 2]);
+      const original = Math.hypot(data.positions[ia] - data.positions[ib], data.positions[ia + 1] - data.positions[ib + 1], data.positions[ia + 2] - data.positions[ib + 2]);
+      return length <= maximumChord && length <= 3 * original;
+    }
+    if (layers.shaded && time <= 0.25) {
+      const faces = [];
+      for (let i = 0; i < data.triangles.length; i += 3) {
+        const a = data.triangles[i], b = data.triangles[i + 1], c = data.triangles[i + 2];
+        if (resolved(a, b) && resolved(b, c) && resolved(c, a)) faces.push([a, b, c, projectionPoints[a * 3 + 2] + projectionPoints[b * 3 + 2] + projectionPoints[c * 3 + 2]]);
+      }
+      faces.sort((a, b) => a[3] - b[3]);
+      context.globalAlpha = 0.13;
+      for (const face of faces) {
+        context.beginPath();
+        face.slice(0, 3).forEach((index, j) => {
+          const x = projectionPoints[index * 3], y = projectionPoints[index * 3 + 1];
+          if (j === 0) context.moveTo(x, y); else context.lineTo(x, y);
+        });
+        context.closePath(); context.fillStyle = colorAt(face[0]); context.fill();
+      }
+      context.globalAlpha = 1;
+    }
+    if (layers.grid) {
+      context.lineWidth = 0.9;
+      context.globalAlpha = 0.62;
+      for (const curve of data.lines) {
+        for (let j = 1; j < curve.length; j += 1) {
+          const a = curve[j - 1], b = curve[j];
+          if (!resolved(a, b)) continue;
+          context.strokeStyle = colorAt(a);
+          context.beginPath(); context.moveTo(projectionPoints[a * 3], projectionPoints[a * 3 + 1]);
+          context.lineTo(projectionPoints[b * 3], projectionPoints[b * 3 + 1]); context.stroke();
+        }
+      }
+      context.globalAlpha = 1;
+    }
+    // A point shell continues to show the sampled boundary without connecting
+    // increasingly separated samples across unresolved folds.
+    const order = Array.from({ length: layers.interior ? data.pointCount : data.surfaceCount }, (_, i) => i);
+    order.sort((a, b) => projectionPoints[a * 3 + 2] - projectionPoints[b * 3 + 2]);
+    for (const i of order) {
+      const boundary = i < data.surfaceCount;
+      context.globalAlpha = boundary ? 0.47 : 0.88;
+      context.fillStyle = colorAt(i);
+      context.beginPath(); context.arc(projectionPoints[i * 3], projectionPoints[i * 3 + 1], boundary ? 0.82 : 1.65, 0, TAU); context.fill();
+    }
+    context.globalAlpha = 1;
+    // A small orientation triad stays readable even when the material is thin.
+    const anchor = [width - 54, height - 50];
+    const center = data.ellipsoid.center;
+    const [ox, oy] = projection.point(...center);
+    context.font = "600 12px system-ui, sans-serif";
+    context.textAlign = "center"; context.textBaseline = "middle";
+    for (let axis = 0; axis < 3; axis += 1) {
+      const p = center.slice(); p[axis] += 1;
+      const [x, y] = projection.point(...p);
+      const length = Math.hypot(x - ox, y - oy);
+      if (length < 0.01) continue;
+      const dx = 25 * (x - ox) / length, dy = 25 * (y - oy) / length;
+      context.strokeStyle = "#9fbbb1"; context.fillStyle = "#c8ddd5"; context.lineWidth = 1.1;
+      context.beginPath(); context.moveTo(...anchor); context.lineTo(anchor[0] + dx, anchor[1] + dy); context.stroke();
+      context.fillText("xyz"[axis], anchor[0] + dx * 1.35, anchor[1] + dy * 1.35);
+    }
+    root.dataset.time = time.toFixed(3);
+  }
+
+  function requestDraw() {
+    if (repaint !== null) return;
+    repaint = requestAnimationFrame(() => { repaint = null; draw(); });
+  }
+  function seek(value) {
+    if (!data) return;
+    time = frameAt(data, clamp(value, 0, 1)).time;
+    playbackTime = time;
+    updateReadout(); requestDraw();
+  }
+  function tick(timestamp) {
+    if (!playing || !data) return;
+    if (lastFrame !== null) playbackTime = Math.min(1, playbackTime + Math.min(100, timestamp - lastFrame) * 0.00005);
+    lastFrame = timestamp;
+    // Frame sampling and its volume readout always use exactly the same time.
+    time = frameAt(data, playbackTime).time;
+    updateReadout(); draw();
+    if (playbackTime >= 1) { seek(1); pause(); return; }
+    animation = requestAnimationFrame(tick);
+  }
+  async function prepare() {
+    if (!visible || !requested || requested.systemId !== "lorenz" || !(requested.r > 0)) return;
+    const ownGeneration = generation;
+    const r = requested.r;
+    controller = new AbortController();
+    controls.loading.hidden = false;
+    controls.loading.textContent = "Preparing the material volume...";
+    root.dataset.status = "loading";
+    try {
+      const result = await buildVolumeFrames(r, { duration: 1, frameStep: 0.005, signal: controller.signal });
+      if (ownGeneration !== generation) return;
+      data = result;
+      controls.loading.hidden = true;
+      controls.fieldset.disabled = false;
+      root.dataset.status = "ready";
+      seek(0);
+    } catch (error) {
+      if (ownGeneration !== generation || error.name === "AbortError") return;
+      controls.loading.textContent = "The volume could not be prepared. Change r or reload to try again.";
+      root.dataset.status = "error";
+    }
+  }
+  function schedulePrepare() {
+    clearTimeout(prepareTimer);
+    prepareTimer = setTimeout(() => { prepareTimer = null; prepare(); }, 240);
+  }
+  function setParameter(systemId, r) {
+    if (requested?.systemId === systemId && requested.r === r) return;
+    pause();
+    controller?.abort(); controller = null;
+    clearTimeout(prepareTimer); prepareTimer = null;
+    generation += 1;
+    requested = { systemId, r };
+    data = null; projectionPoints = null; time = 0; playbackTime = 0;
+    controls.fieldset.disabled = true;
+    controls.initial.textContent = "-"; controls.current.textContent = "-";
+    root.hidden = systemId !== "lorenz";
+    const supported = systemId === "lorenz" && Number.isFinite(r) && r > 0;
+    controls.content.hidden = !supported;
+    controls.explanation.hidden = !supported;
+    controls.unavailable.hidden = supported;
+    controls.parameter.textContent = systemId === "lorenz" ? `r = ${number(r)}` : "Lorenz volume experiment";
+    controls.unavailable.textContent = systemId !== "lorenz"
+      ? "Choose the Lorenz system to explore the trapping ellipsoid from the lecture notes."
+      : "This ellipsoid requires r > 0. Increase r to use the volume experiment.";
+    root.dataset.status = supported ? "idle" : "unavailable";
+    updateReadout();
+    if (supported) {
+      controls.loading.hidden = false;
+      controls.loading.textContent = "Preparing the material volume...";
+      context?.clearRect(0, 0, canvas.width, canvas.height);
+      schedulePrepare();
+    }
+  }
+  controls.play.addEventListener("click", () => {
+    if (!data) return;
+    if (playing) { pause(); seek(time); return; }
+    if (time >= 1) seek(0);
+    playing = true; lastFrame = null;
+    controls.play.textContent = "Pause deformation";
+    controls.play.setAttribute("aria-pressed", "true");
+    animation = requestAnimationFrame(tick);
+  });
+  controls.reset.addEventListener("click", () => { pause(); seek(0); });
+  controls.slider.addEventListener("input", () => { pause(); seek(Number(controls.slider.value)); });
+  root.querySelectorAll("[data-time]").forEach(button => button.addEventListener("click", () => { pause(); seek(Number(button.dataset.time)); }));
+  root.querySelectorAll("[data-layer]").forEach(input => input.addEventListener("change", () => { layers[input.dataset.layer] = input.checked; requestDraw(); }));
+  controls.projection.addEventListener("change", () => {
+    const orientations = { free: DEFAULT_CAMERA, xz: { azimuth: 0, elevation: 0 }, xy: { azimuth: 0, elevation: -Math.PI / 2 }, yz: { azimuth: -Math.PI / 2, elevation: 0 } };
+    Object.assign(camera, orientations[controls.projection.value]); requestDraw();
+  });
+  root.querySelectorAll("[data-camera]").forEach(button => button.addEventListener("click", () => {
+    const action = button.dataset.camera;
+    if (action === "reset") Object.assign(camera, DEFAULT_CAMERA);
+    else camera.azimuth += action === "left" ? -0.2 : 0.2;
+    controls.projection.value = "free"; requestDraw();
+  }));
+  canvas.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (!drag || drag.id !== event.pointerId) return;
+    camera.azimuth += (event.clientX - drag.x) * 0.007;
+    camera.elevation = clamp(camera.elevation + (event.clientY - drag.y) * 0.007, -1.5, 1.5);
+    drag.x = event.clientX; drag.y = event.clientY;
+    controls.projection.value = "free"; requestDraw();
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) canvas.addEventListener(type, () => { drag = null; });
+  canvas.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-", "0"].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === "ArrowLeft") camera.azimuth -= 0.16;
+    if (event.key === "ArrowRight") camera.azimuth += 0.16;
+    if (event.key === "ArrowUp") camera.elevation = clamp(camera.elevation - 0.13, -1.5, 1.5);
+    if (event.key === "ArrowDown") camera.elevation = clamp(camera.elevation + 0.13, -1.5, 1.5);
+    if (["+", "="].includes(event.key)) camera.zoom = clamp(camera.zoom * 1.12, 0.5, 3);
+    if (event.key === "-") camera.zoom = clamp(camera.zoom / 1.12, 0.5, 3);
+    if (event.key === "0") Object.assign(camera, DEFAULT_CAMERA);
+    controls.projection.value = "free"; requestDraw();
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+  const resizeObserver = new ResizeObserver(requestDraw);
+  resizeObserver.observe(canvas);
+  if (typeof IntersectionObserver === "function") {
+    const observer = new IntersectionObserver(entries => {
+      visible = entries[0].isIntersecting;
+      if (!visible) {
+        pause();
+        clearTimeout(prepareTimer); prepareTimer = null;
+        if (root.dataset.status === "loading") {
+          controller?.abort(); controller = null;
+          generation += 1;
+          root.dataset.status = "idle";
+        }
+      } else if (!data && root.dataset.status === "idle") schedulePrepare();
+      else requestDraw();
+    }, { rootMargin: "160px" });
+    observer.observe(root);
+  }
+  return { setParameter, pause };
+}

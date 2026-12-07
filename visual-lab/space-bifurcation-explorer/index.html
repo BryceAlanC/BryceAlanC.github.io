@@ -26,7 +26,8 @@
     <link rel="stylesheet" href="../../assets/styles.css" />
     <link rel="stylesheet" href="../assets/lab.css" />
     <link rel="stylesheet" href="./style.css?v=20261117-1" />
-    <script type="module" src="./demo.js?v=20261117-1"></script>
+    <link rel="stylesheet" href="./volume.css?v=20261207-1" />
+    <script type="module" src="./demo.js?v=20261207-1"></script>
   </head>
   <body class="visual-lab-page">
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -192,6 +193,7 @@
                 <label class="space-check" id="cycle-control" hidden>
                   <input type="checkbox" id="show-cycle" checked /> Show exact cycle
                 </label>
+                <a id="volume-link" href="#volume-lab">Watch a volume deform</a>
               </div>
               <p id="portrait-help">Drag to rotate or click an equilibrium to inspect it. Use arrow keys to rotate, + and &minus; to zoom, and 0 to reset.</p>
             </div>
@@ -334,6 +336,7 @@
             </div>
             <p class="space-footnote" id="stability-summary"></p>
           </section>
+          <section id="volume-lab" class="space-panel volume-lab" aria-labelledby="volume-title"></section>
         </div>
 
         <details class="space-notes">
@@ -390,3 +393,4 @@
     </main>
   </body>
 </html>
+
